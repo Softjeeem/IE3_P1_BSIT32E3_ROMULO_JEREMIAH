@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using IE3_P1.Data;
+using IE3_P1.Repositories;
 using Microsoft.Extensions.FileProviders;
-
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -9,18 +9,26 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddDbContext<SqliteDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection")));
 
-//builder.Services.AddScoped<IStudentRepository, StudentRepository>();
-
 // Allow hard-wired pages (http://localhost:8000) to call the API regardless of origin.
 builder.Services.AddCors(options =>
-    options.AddDefaultPolicy(policy => policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
+    options.AddDefaultPolicy(policy =>
+        policy.AllowAnyOrigin()
+              .AllowAnyHeader()
+              .AllowAnyMethod()));
 
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.PropertyNamingPolicy =
+            System.Text.Json.JsonNamingPolicy.CamelCase;
+    });
+
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
+
+builder.Services.AddScoped<ICoursesRepository, CoursesRepository>();
+
 builder.Services.AddSwaggerGen();
-
-
 
 var app = builder.Build();
 
@@ -28,47 +36,62 @@ var app = builder.Build();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
-    app.UseSwaggerUI();
     app.UseSwagger();
+    app.UseSwaggerUI();
 }
 
-// Serve hard-wired static pages. app.UseStaticFiles() BEFORE app.UseHttpsRedirection() / app.MapControllers().
-app.UseDefaultFiles();                                  // app/wwwroot -> index.* etc.
-app.UseStaticFiles();                                   // serves app/wwwroot if present
-var repoRootWwwroot = Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, "..", "wwwroot"));
+// Serve hard-wired static pages.
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
+var repoRootWwwroot = Path.GetFullPath(
+    Path.Combine(app.Environment.ContentRootPath, "..", "wwwroot"));
+
 if (Directory.Exists(repoRootWwwroot))
 {
-    // Default page (not MVC): serve repo-root wwwroot/instructions.html at "/".
     app.UseDefaultFiles(new DefaultFilesOptions
     {
         FileProvider = new PhysicalFileProvider(repoRootWwwroot),
-        DefaultFileNames = new List<string> { "instructions.html", "index.html", "index.htm", "default.html", "default.htm" }
+        DefaultFileNames = new List<string>
+        {
+            "instructions.html",
+            "index.html",
+            "index.htm",
+            "default.html",
+            "default.htm"
+        }
     });
+
     app.UseStaticFiles(new StaticFileOptions
     {
-        FileProvider = new PhysicalFileProvider(repoRootWwwroot)   // repo-root wwwroot (this project keeps pages there)
+        FileProvider = new PhysicalFileProvider(repoRootWwwroot)
     });
 }
 
 app.UseHttpsRedirection();
 
-app.UseCors();                                          // hard-wired localhost:8000 pages can call API
+app.UseCors();
 
 app.UseAuthorization();
 
 app.MapControllers();
 
-// Minimal API (not MVC): expose repository instruction markdown files for instructions.html.
+// Minimal API (not MVC): expose repository instruction markdown files.
 app.MapGet("/api/instructions", (IWebHostEnvironment env) =>
 {
-    var instructionsDir = Path.GetFullPath(Path.Combine(env.ContentRootPath, "..", "Instructions"));
+    var instructionsDir = Path.GetFullPath(
+        Path.Combine(env.ContentRootPath, "..", "Instructions"));
+
     var files = new List<InstructionFile>();
 
     if (Directory.Exists(instructionsDir))
     {
-        files = Directory.EnumerateFiles(instructionsDir, "*.md", SearchOption.TopDirectoryOnly)
+        files = Directory
+            .EnumerateFiles(instructionsDir, "*.md", SearchOption.TopDirectoryOnly)
             .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
-            .Select(path => new InstructionFile(Path.GetFileName(path)!, File.ReadAllText(path)))
+            .Select(path => new InstructionFile(
+                Path.GetFileName(path)!,
+                File.ReadAllText(path)))
             .ToList();
     }
 
